@@ -1,6 +1,6 @@
 #ifndef MERCENARIES_DEV_MENU_H
 #define MERCENARIES_DEV_MENU_H
-#include <windows.h>
+#include "platform_compat.h"
 #include <stdint.h>
 typedef struct DevVehicle {
     const char *name, *template_name, *faction, *kind;

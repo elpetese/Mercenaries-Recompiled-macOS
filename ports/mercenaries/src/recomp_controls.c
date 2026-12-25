@@ -1,4 +1,5 @@
 #include "recomp_controls.h"
+#if defined(_WIN32)
 #include "controls_mapping.h"
 #include "recomp/recomp_types.h"
 #include "dev_menu.h"
@@ -976,3 +977,53 @@ float recomp_controls_mouse_axis(uint32_t hash,float original,float dt) {
     value+=original;if(value>1)value=1;if(value< -1)value=-1;
     return value;
 }
+#else
+void recomp_controls_freecam_input(XBOX_INPUT_STATE *state) {
+    if (state) memset(state, 0, sizeof(*state));
+}
+void recomp_controls_freecam_look(float *x, float *y) {
+    if (x) *x = 0.0f;
+    if (y) *y = 0.0f;
+}
+float recomp_controls_freecam_roll(void) { return 0.0f; }
+int recomp_controls_freecam_menu_key(unsigned key) { (void)key; return 0; }
+void recomp_controls_init(HWND window) { (void)window; }
+int recomp_controls_hide_hud_brush(uint32_t brush, uint32_t canvas) { (void)brush; (void)canvas; return 0; }
+void recomp_controls_waiting_controller(int waiting) { (void)waiting; }
+void recomp_controls_substate(uint32_t substate) { (void)substate; }
+int recomp_controls_event_current(uint32_t main, uint32_t sub, uint32_t joystick, uint32_t joysub) {
+    (void)main; (void)sub; (void)joystick; (void)joysub; return 0;
+}
+int recomp_controls_aim_assist(void) { return 1; }
+int recomp_controls_mouse_look_pending(void) { return 0; }
+void recomp_controls_state(uint32_t main, uint32_t sub, uint32_t joystick, int enabled) {
+    (void)main; (void)sub; (void)joystick; (void)enabled;
+}
+int recomp_controls_message(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
+    (void)hwnd; (void)message; (void)wp; (void)lp; return 0;
+}
+void recomp_controls_open(void) {}
+void recomp_controls_close(void) {}
+const char *recomp_controls_label(uint32_t hash) { (void)hash; return ""; }
+int recomp_controls_row_binding(uint32_t hash, int *keyboard, unsigned short *binding) {
+    (void)hash;
+    if (keyboard) *keyboard = 0;
+    if (binding) *binding = 0xffffu;
+    return 0;
+}
+uint32_t recomp_controls_input(unsigned row, unsigned input, unsigned event) {
+    (void)row; (void)input; (void)event; return 0;
+}
+unsigned recomp_controls_count(void) { return 0; }
+int recomp_controls_is_binding(void) { return 0; }
+void recomp_controls_prompt_gameplay_body(int enabled) { (void)enabled; }
+int recomp_controls_prompt_action_available(unsigned action, int device) { (void)action; (void)device; return 0; }
+unsigned short recomp_controls_prompt_binding(unsigned action, int device, int context) {
+    (void)action; (void)device; (void)context; return 0xffffu;
+}
+unsigned short recomp_controls_prompt_support_binding(int device) { (void)device; return 0xffffu; }
+float recomp_controls_mouse_delta(unsigned axis, float original) { (void)axis; return original; }
+float recomp_controls_mouse_axis(uint32_t hash, float original, float dt) {
+    (void)hash; (void)dt; return original;
+}
+#endif

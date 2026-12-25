@@ -1,4 +1,5 @@
 #include "mod_compatibility.h"
+#include "platform_compat.h"
 #include "kernel/xbox_memory_layout.h"
 #include <string.h>
 #include <stdint.h>
@@ -97,7 +98,7 @@ void recomp_mod_compatibility_init(void)
     faction_support = impact_stun_ammo = extra_grenade_slot = 0;
     support_count = impact_count = 0;
     if (length && length < MAX_PATH) {
-        char *slash = strrchr(path, '\\');
+        char *slash = mercenaries_last_path_sep(path);
         if (slash) {
             slash[1] = '\0';
             if (strcat_s(path, MAX_PATH, "modcompatibility.ini") == 0) {

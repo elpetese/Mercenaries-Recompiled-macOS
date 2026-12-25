@@ -1,6 +1,6 @@
 /* Optional assets are embedded in the executable. Retail banks and textures
  * remain owned by the game and are never modified or written back to disk. */
-#include <windows.h>
+#include "platform_compat.h"
 #include <stdint.h>
 #include <string.h>
 #include "ps2_upgrades.h"
@@ -8,7 +8,6 @@
 #include "recomp_options.h"
 #include <stddef.h>
 extern ptrdiff_t g_xbox_mem_offset;
-#include "preview_log.h"
 extern uint32_t recomp_title_heap_allocate(uint32_t size);
 extern int pgraph_d3d11_register_world_texture(uint32_t, uint32_t, uint32_t, const uint32_t *);
 static int valid(uint32_t p, uint32_t n) { return n <= 0x04000000u && p >= 0x10000u && p <= 0x04000000u - n; }
@@ -17,11 +16,17 @@ static uint32_t read32(uint32_t p) { uint32_t v; memcpy(&v, guest(p), 4); return
 static uint16_t read16(uint32_t p) { uint16_t v; memcpy(&v, guest(p), 2); return v; }
 static void write32(uint32_t p, uint32_t v) { memcpy(guest(p), &v, 4); }
 static const uint8_t *resource(unsigned id, uint32_t *size) {
+#if defined(_WIN32)
     HMODULE module = GetModuleHandleW(NULL);
     HRSRC r = FindResourceW(module, MAKEINTRESOURCEW(id), MAKEINTRESOURCEW(10));
     if (!r) return NULL;
     *size = SizeofResource(module, r);
     return LockResource(LoadResource(module, r));
+#else
+    (void)id;
+    *size = 0;
+    return NULL;
+#endif
 }
 typedef struct ReplacementWave { uint32_t data, bytes, rate; } ReplacementWave;
 static ReplacementWave waves[4];

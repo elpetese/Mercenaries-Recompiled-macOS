@@ -5,10 +5,17 @@ cmake_minimum_required(VERSION 3.20)
 project(mercenaries_recomp C CXX)
 if(WIN32)
     enable_language(RC)
+elseif(APPLE)
+    enable_language(OBJC)
 endif()
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
+
+if(CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
+    # Match x86-64/MSVC floating-point rounding on Apple Silicon ARM64.
+    add_compile_options("$<$<COMPILE_LANGUAGE:C,CXX,OBJC,OBJCXX>:-ffp-contract=off>")
+endif()
 
 # Common definitions
 add_compile_definitions(
@@ -24,9 +31,20 @@ endif()
 
 # ── xboxrecomp toolkit ──────────────────────────────────────────
 #
-# Use the shared runtime from this source tree.
+# Use the shared runtime from this source tree, or pass -DXBOXRECOMP_DIR=/path/to/apexJCL-xboxrecomp
+# for macOS/Metal native builds.
 set(XBOXRECOMP_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../.." CACHE PATH
     "Path to the xboxrecomp toolkit root directory")
+
+if(NOT WIN32 AND NOT IOS)
+    find_package(OpenSSL REQUIRED)
+endif()
+
+if(EXISTS "${XBOXRECOMP_DIR}/src/d3d/nv2a_pb_metal.m")
+    set(MERCENARIES_USING_APEX_XBOXRECOMP ON)
+else()
+    set(MERCENARIES_USING_APEX_XBOXRECOMP OFF)
+endif()
 
 # Add xboxrecomp as a subdirectory -- this builds all 6 runtime libraries
 # and provides the 'xboxrecomp' umbrella target to link against.
@@ -52,7 +70,6 @@ include(scripts/Mission-Script-Fixes.cmake)
 # Core game sources
 set(GAME_SOURCES
     src/main.c
-    src/plugin_host.cpp
     src/recomp_manual.c
     src/mod_compatibility.c
     src/mod_gameplay.c
@@ -78,6 +95,11 @@ set(GAME_SOURCES
     src/shader_warmup.c
     ${SHADER_WARMUP_HEADER}
 )
+if(WIN32)
+    list(APPEND GAME_SOURCES src/plugin_host.cpp)
+else()
+    list(APPEND GAME_SOURCES src/plugin_host_posix.c)
+endif()
 
 # The recomp pipeline also generates a dispatch header and function declarations.
 # These are included by the generated .c files:
@@ -110,14 +132,29 @@ target_include_directories(${PROJECT_NAME} PRIVATE
     ${XBOXRECOMP_DIR}/include
 )
 
-# Windows SDK libraries needed at link time
-target_link_libraries(${PROJECT_NAME} PRIVATE
-    d3d11
-    dxgi
-    dxguid
-    xinput
-    winmm
-)
+if(WIN32)
+    # Windows SDK libraries needed at link time
+    target_link_libraries(${PROJECT_NAME} PRIVATE
+        d3d11
+        dxgi
+        dxguid
+        xinput
+        winmm
+    )
+elseif(APPLE)
+    target_link_libraries(${PROJECT_NAME} PRIVATE
+        "-framework Metal"
+        "-framework QuartzCore"
+        "-framework Cocoa"
+        "-framework AudioToolbox"
+        "-framework CoreFoundation"
+        "-framework IOKit"
+    )
+endif()
+
+if(MERCENARIES_USING_APEX_XBOXRECOMP)
+    target_compile_definitions(${PROJECT_NAME} PRIVATE MERCENARIES_APEX_BACKEND=1)
+endif()
 
 # MSVC-specific: large address aware, increase section limit for big generated files
 if(MSVC)
@@ -152,16 +189,15 @@ set_target_properties(${PROJECT_NAME} PROPERTIES
 # launcher validates/extracts the user's retail disc assets and then starts the
 # same game executable used by automated tests. It has no dependency on
 # engineering reference material.
+if(WIN32)
 add_executable(mercenaries_launcher WIN32
     src/setup_launcher.c
     src/setup_art.cpp
     src/mod_loader.cpp
     src/mod_selector.cpp
 )
-if(WIN32)
-    target_sources(mercenaries_launcher PRIVATE resources/app.rc resources/launcher.rc)
-    target_include_directories(mercenaries_launcher PRIVATE resources)
-endif()
+target_sources(mercenaries_launcher PRIVATE resources/app.rc resources/launcher.rc)
+target_include_directories(mercenaries_launcher PRIVATE resources)
 target_link_libraries(mercenaries_launcher PRIVATE
     gdiplus
     ole32
@@ -214,6 +250,7 @@ add_custom_command(TARGET mercenaries_recomp POST_BUILD
         "${CMAKE_CURRENT_SOURCE_DIR}/third_party/d3dcompiler"
         "$<TARGET_FILE_DIR:mercenaries_recomp>/compat"
 )
+endif()
 
 # Copy the template only on a fresh build; never reset a developer's opt-in.
 add_custom_command(TARGET mercenaries_recomp POST_BUILD
@@ -228,20 +265,22 @@ add_custom_command(TARGET mercenaries_recomp POST_BUILD
 )
 
 # Runtime attribution accompanies both local builds and player packages.
-add_custom_command(TARGET mercenaries_recomp POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E make_directory
-        "$<TARGET_FILE_DIR:mercenaries_recomp>/licenses"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        "${XBOXRECOMP_DIR}/LICENSE"
-        "$<TARGET_FILE_DIR:mercenaries_recomp>/licenses/xboxrecomp-LICENSE.txt"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        "${XBOXRECOMP_DIR}/third_party/dsp56300/msvc-x64-v0.1.3/LICENSE"
-        "$<TARGET_FILE_DIR:mercenaries_recomp>/licenses/DSP56300-LICENSE.txt"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        "${XBOXRECOMP_DIR}/src/licenses/xemu-LGPL-2.1.txt"
-        "$<TARGET_FILE_DIR:mercenaries_recomp>/licenses/xemu-LGPL-2.1.txt"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        "${XBOXRECOMP_DIR}/src/licenses/xemu-GPL-2.0.txt"
-        "$<TARGET_FILE_DIR:mercenaries_recomp>/licenses/xemu-GPL-2.0.txt"
-    VERBATIM
-)
+if(WIN32)
+    add_custom_command(TARGET mercenaries_recomp POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory
+            "$<TARGET_FILE_DIR:mercenaries_recomp>/licenses"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${XBOXRECOMP_DIR}/LICENSE"
+            "$<TARGET_FILE_DIR:mercenaries_recomp>/licenses/xboxrecomp-LICENSE.txt"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${XBOXRECOMP_DIR}/third_party/dsp56300/msvc-x64-v0.1.3/LICENSE"
+            "$<TARGET_FILE_DIR:mercenaries_recomp>/licenses/DSP56300-LICENSE.txt"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${XBOXRECOMP_DIR}/src/licenses/xemu-LGPL-2.1.txt"
+            "$<TARGET_FILE_DIR:mercenaries_recomp>/licenses/xemu-LGPL-2.1.txt"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${XBOXRECOMP_DIR}/src/licenses/xemu-GPL-2.0.txt"
+            "$<TARGET_FILE_DIR:mercenaries_recomp>/licenses/xemu-GPL-2.0.txt"
+        VERBATIM
+    )
+endif()

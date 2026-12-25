@@ -1,6 +1,6 @@
 #ifndef MERCENARIES_CONTROLS_H
 #define MERCENARIES_CONTROLS_H
-#include <windows.h>
+#include "platform_compat.h"
 #include <stdint.h>
 #include "xinput_xbox.h"
 void recomp_controls_freecam_input(XBOX_INPUT_STATE *state);

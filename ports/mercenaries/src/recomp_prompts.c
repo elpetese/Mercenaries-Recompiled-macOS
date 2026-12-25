@@ -1,6 +1,6 @@
 /* Dynamic prompts resolve retail actions through the live input bindings.
  * Artwork is immutable; binding/device changes select another cached glyph. */
-#include <windows.h>
+#include "platform_compat.h"
 #include <stdint.h>
 #include <stddef.h>
 #include <stdlib.h>

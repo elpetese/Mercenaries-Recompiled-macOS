@@ -1,6 +1,7 @@
 /* F9 developer tools. An owned, translucent native panel keeps the renderer's
  * state untouched. Commands are queued here and executed by the retail thread. */
 #include "dev_menu.h"
+#if defined(_WIN32)
 #include "dev_battle.h"
 #include "dev_weapons.h"
 #include "dev_factions.h"
@@ -470,3 +471,21 @@ void recomp_dev_menu_toggle(void){
  if(display_callback)display_callback(1);
  xbox_InputSetOverlayCapture(TRUE);ShowWindow(panel,SW_SHOW);SetForegroundWindow(panel);SetFocus(recomp_freecam_enabled()?panel:(mission_view==3?relation_first:mission_view==1?mission_faction:search));
 }
+#else
+void recomp_dev_menu_init(HWND owner, void (*bookmark)(void)) { (void)owner; (void)bookmark; }
+int recomp_dev_menu_allowed(void) { return 0; }
+int recomp_developer_logging_enabled(void) { return 0; }
+void recomp_dev_menu_set_display_callback(void (*callback)(int)) { (void)callback; }
+void recomp_dev_menu_toggle(void) {}
+void recomp_dev_freecam_toggle(void) {}
+int recomp_dev_menu_visible(void) { return 0; }
+int recomp_dev_menu_camera_input(int keyboard) { (void)keyboard; return 0; }
+const DevVehicle *recomp_dev_vehicle_at(unsigned index) { (void)index; return NULL; }
+unsigned recomp_dev_vehicle_count(void) { return 0; }
+int recomp_dev_take_spawn(unsigned *index) { (void)index; return 0; }
+int recomp_dev_take_boids(void) { return 0; }
+void recomp_dev_request_boids(void) {}
+void recomp_dev_spawn_result(int success, const char *message) { (void)success; (void)message; }
+void recomp_dev_spawn_tick(void) {}
+void recomp_dev_spawn_progress(const char *message) { (void)message; }
+#endif

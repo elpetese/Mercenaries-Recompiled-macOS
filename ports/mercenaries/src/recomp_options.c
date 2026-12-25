@@ -1,9 +1,6 @@
 #include "recomp_controls.h"
 #include "recomp_options.h"
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#include <windows.h>
+#include "platform_compat.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -31,12 +28,12 @@ static int g_object_distance_for_world;
 static int clamp_setting(int value, int maximum) { return value < 0 ? 0 : (value > maximum ? maximum : value); }
 static void build_config_path(char path[MAX_PATH]) {
     DWORD configured = GetEnvironmentVariableA("MERCENARIES_CONFIG_ROOT", path, MAX_PATH);
-    if (configured && configured < MAX_PATH && configured + sizeof("\\mercenaries_recomp.ini") <= MAX_PATH) {
-        strcat_s(path, MAX_PATH, "\\mercenaries_recomp.ini"); return;
+    if (configured && configured < MAX_PATH && configured + sizeof(MERCENARIES_PATH_SEP_STR "mercenaries_recomp.ini") <= MAX_PATH) {
+        strcat_s(path, MAX_PATH, MERCENARIES_PATH_SEP_STR "mercenaries_recomp.ini"); return;
     }
     DWORD length = GetModuleFileNameA(NULL, path, MAX_PATH); char *separator;
     if (length == 0u || length >= MAX_PATH) { strcpy_s(path, MAX_PATH, "mercenaries_recomp.ini"); return; }
-    separator = strrchr(path, '\\');
+    separator = mercenaries_last_path_sep(path);
     if (separator != NULL) separator[1] = '\0'; else path[0] = '\0';
     strcat_s(path, MAX_PATH, "mercenaries_recomp.ini");
 }

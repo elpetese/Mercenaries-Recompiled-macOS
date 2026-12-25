@@ -1,3 +1,4 @@
+#if defined(_WIN32)
 #include "kernel/mod_overlay.h"
 #include "mod_compatibility.h"
 #include "mod_gameplay.h"
@@ -2246,3 +2247,142 @@ int main(int argc, char **argv)
         _putenv_s("MERCENARIES_GAME_DIR", argv[1]);
     return WinMain(GetModuleHandle(NULL), NULL, GetCommandLineA(), SW_SHOW);
 }
+
+#else /* !_WIN32 (macOS / Linux with apexJCL/xboxrecomp) */
+
+#include "platform_compat.h"
+#include "mod_compatibility.h"
+#include "plugin_host.h"
+#include "recomp_controls.h"
+#include "recomp_options.h"
+#include "shader_warmup.h"
+#include "apu.h"
+#include "nv2a_mmio_hook.h"
+#include <xbox/xboxrecomp.h>
+#include <openssl/evp.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+
+extern uint32_t g_esp;
+extern ptrdiff_t g_xbox_mem_offset;
+extern void xbe_entry_point(void);
+extern void xbox_path_init(const char *game_dir, const char *save_dir);
+extern void xbox_kernel_set_host_service_callback(void (*cb)(void));
+extern void ac97_hook_init(void);
+extern void recomp_mod_saves_init(const char *directory);
+
+static void posix_host_service(void) {
+    d3d8_ServiceDisplayRefresh(0);
+}
+
+static int posix_file_exists(const char *path) {
+    struct stat st;
+    return path && stat(path, &st) == 0 && S_ISREG(st.st_mode);
+}
+
+static int posix_load_xbe(const char *path, void **out_data, size_t *out_size) {
+    FILE *f = fopen(path, "rb");
+    if (!f) return 0;
+    fseek(f, 0, SEEK_END);
+    long sz = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    if (sz <= 0) { fclose(f); return 0; }
+    void *buf = malloc((size_t)sz);
+    if (!buf) { fclose(f); return 0; }
+    if (fread(buf, 1, (size_t)sz, f) != (size_t)sz) {
+        free(buf); fclose(f); return 0;
+    }
+    fclose(f);
+    *out_data = buf;
+    *out_size = (size_t)sz;
+    return 1;
+}
+
+static int posix_verify_retail_xbe(const void *data, size_t size) {
+    static const unsigned char expected[32] = {
+        0xAA,0x08,0xEA,0x21,0xD9,0x52,0xAC,0x35,
+        0xF4,0x9C,0x02,0xC7,0xE2,0xED,0x08,0xAA,
+        0x25,0xAD,0x75,0x35,0xFB,0xBB,0xCC,0xC9,
+        0x56,0x36,0x77,0x5F,0x37,0xBE,0x99,0xD7
+    };
+    unsigned char hash[32];
+    unsigned int hash_len = 0;
+    EVP_MD_CTX *ctx = EVP_MD_CTX_new();
+    if (!ctx) return 0;
+    int ok = EVP_DigestInit_ex(ctx, EVP_sha256(), NULL) == 1 &&
+             EVP_DigestUpdate(ctx, data, size) == 1 &&
+             EVP_DigestFinal_ex(ctx, hash, &hash_len) == 1 &&
+             hash_len == 32 &&
+             memcmp(hash, expected, 32) == 0;
+    EVP_MD_CTX_free(ctx);
+    return ok;
+}
+
+int main(int argc, char **argv) {
+    const char *game_dir = getenv("MERCENARIES_GAME_DIR");
+    const char *save_dir = getenv("MERCENARIES_SAVE_DIR");
+    if (argc > 1 && argv[1][0] != '\0') game_dir = argv[1];
+    if (!game_dir || !game_dir[0]) game_dir = "game_files/mercenaries-retail";
+    if (!save_dir || !save_dir[0]) save_dir = "saves/mercenaries";
+
+    char xbe_path[MAX_PATH];
+    if (snprintf(xbe_path, sizeof(xbe_path), "%s/default.xbe", game_dir) < 0 ||
+        !posix_file_exists(xbe_path)) {
+        fprintf(stderr, "Failed to find default.xbe at: %s\n", xbe_path);
+        return 1;
+    }
+
+    void *xbe_data = NULL;
+    size_t xbe_size = 0;
+    if (!posix_load_xbe(xbe_path, &xbe_data, &xbe_size)) {
+        fprintf(stderr, "Failed to load XBE: %s\n", xbe_path);
+        return 1;
+    }
+    if (!posix_verify_retail_xbe(xbe_data, xbe_size)) {
+        fprintf(stderr, "Unsupported default.xbe SHA-256 (expected AA08EA21...).\n");
+        free(xbe_data);
+        return 1;
+    }
+
+    recomp_register_shader_warmup();
+    recomp_mod_compatibility_init();
+
+    if (!xbox_MemoryLayoutInit(xbe_data, xbe_size)) {
+        fprintf(stderr, "Failed to initialize Xbox memory layout.\n");
+        free(xbe_data);
+        return 1;
+    }
+    g_xbox_mem_offset = xbox_GetMemoryOffset();
+
+    nv2a_hook_init(g_xbox_mem_offset);
+    MCPXAPUState *apu_state = mcpx_apu_init_standalone((uint8_t *)xbox_GetMemoryBase());
+    ac97_hook_init();
+
+    xbox_kernel_init();
+    xbox_kernel_set_host_service_callback(posix_host_service);
+    xbox_path_init(game_dir, save_dir);
+    recomp_mod_saves_init(save_dir);
+    xbox_kernel_bridge_init();
+
+    g_esp = XBOX_STACK_TOP;
+    if (!merc_plugins_initialize(xbox_GetMemoryBase(), 0x04000000u)) {
+        merc_plugins_show_error();
+        return 1;
+    }
+
+    xbe_entry_point();
+    merc_plugins_shutdown();
+
+    if (apu_state) {
+        mcpx_apu_shutdown(apu_state);
+        apu_state = NULL;
+    }
+    xbox_kernel_shutdown();
+    xbox_MemoryLayoutShutdown();
+    free(xbe_data);
+    return 0;
+}
+
+#endif /* _WIN32 */

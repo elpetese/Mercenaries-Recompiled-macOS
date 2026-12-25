@@ -6,19 +6,35 @@
 #include <memory>
 #include <cstdio>
 #include <cstring>
+#if !defined(_WIN32)
+#include <dlfcn.h>
+#include <thread>
+#endif
 
 namespace {
 using namespace mercplugins;
 struct Loaded {
     Manifest manifest;
+#if defined(_WIN32)
     HMODULE module=nullptr;
+#else
+    void *module=nullptr;
+#endif
     MercPluginHost host{};
     MercPlugin callbacks{};
     std::string directory,settings;
     bool entered=false,active=false;
 };
 std::vector<std::unique_ptr<Loaded>> loaded;
+#if defined(_WIN32)
 DWORD owner=0;
+static inline bool is_owner_thread() { return GetCurrentThreadId()==owner; }
+static inline void set_owner_thread() { owner=GetCurrentThreadId(); }
+#else
+std::thread::id owner{};
+static inline bool is_owner_thread() { return std::this_thread::get_id()==owner; }
+static inline void set_owner_thread() { owner=std::this_thread::get_id(); }
+#endif
 void *guest=nullptr;
 size_t guest_size=0;
 Loaded *calling=nullptr;
@@ -29,18 +45,24 @@ std::string failure;
 std::ofstream log_file;
 
 std::wstring environment(const wchar_t *key) {
+#if defined(_WIN32)
     DWORD n=GetEnvironmentVariableW(key,nullptr,0);
     if(!n)return {};
     std::wstring s(n,0);
     if(GetEnvironmentVariableW(key,s.data(),n)>=n)throw std::runtime_error("Plugin environment changed during startup.");
     s.resize(n-1);return s;
+#else
+    std::string k = utf8(key);
+    const char *v = std::getenv(k.c_str());
+    return v ? wide(v) : std::wstring{};
+#endif
 }
 void record(const std::string &s) {
     if(log_file){log_file<<s<<"\n";log_file.flush();}
     fprintf(stderr,"[plugins] %s\n",s.c_str());
 }
 void MERC_PLUGIN_CALL plugin_log(void *ctx,const char *message) {
-    if(GetCurrentThreadId()!=owner||!calling||ctx!=calling||!message)return;
+    if(!is_owner_thread()||!calling||ctx!=calling||!message)return;
     record(calling->manifest.id+": "+std::string(message));
 }
 bool accessible(void *address,size_t bytes,bool write) {
@@ -82,7 +104,11 @@ void shutdown_all() {
             catch(...) {record(p.manifest.id+": shutdown threw an exception.");}
             calling=nullptr;
         }
+#if defined(_WIN32)
         if(p.module)FreeLibrary(p.module);
+#else
+        if(p.module)dlclose(p.module);
+#endif
     }
     loaded.clear();guest=nullptr;guest_size=0;initialized=false;dispatching=false;
     if(log_file)log_file.close();
@@ -91,7 +117,7 @@ void shutdown_all() {
 extern "C" const char *merc_plugins_error(void) {return failure.c_str();}
 extern "C" int merc_plugins_initialize(void *base,size_t bytes) {
     if(initialized){failure="Plugin host was initialized twice.";return 0;}
-    owner=GetCurrentThreadId();guest=base;guest_size=std::min<size_t>(bytes,0x4000000u);
+    set_owner_thread();guest=base;guest_size=std::min<size_t>(bytes,0x4000000u);
     sequence=0;failure.clear();
     try {
         auto path=environment(L"MERCENARIES_PLUGIN_LIST");
@@ -124,10 +150,16 @@ extern "C" int merc_plugins_initialize(void *base,size_t bytes) {
                 p->manifest.id.c_str(),p->directory.c_str(),p->settings.c_str(),plugin_log,read_guest,write_guest};
             p->callbacks.struct_size=sizeof(MercPlugin);p->callbacks.api_version=MERCENARIES_PLUGIN_API_VERSION;
             auto library=m.root/wide(m.library);
+#if defined(_WIN32)
             // Own directory for dependencies; no working-directory or PATH search.
             p->module=LoadLibraryExW(library.c_str(),nullptr,LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR|LOAD_LIBRARY_SEARCH_SYSTEM32);
             if(!p->module)throw std::runtime_error(m.name+": could not load "+m.library+" (Windows error "+std::to_string(GetLastError())+"). Check x64 architecture and dependency DLLs.");
             auto entry=reinterpret_cast<MercPluginEntry>(GetProcAddress(p->module,"MercenariesPlugin_Init"));
+#else
+            p->module=dlopen(library.c_str(),RTLD_NOW|RTLD_LOCAL);
+            if(!p->module){const char *e=dlerror();throw std::runtime_error(m.name+": could not load "+m.library+" ("+(e?e:"dlopen failed")+").");}
+            auto entry=reinterpret_cast<MercPluginEntry>(dlsym(p->module,"MercenariesPlugin_Init"));
+#endif
             loaded.push_back(std::move(p));
             auto &plugin=*loaded.back();
             if(!entry)throw std::runtime_error(m.name+": DLL does not export MercenariesPlugin_Init.");
@@ -149,7 +181,7 @@ extern "C" int merc_plugins_initialize(void *base,size_t bytes) {
     }
 }
 extern "C" int merc_plugins_update(void) {
-    if(!initialized||GetCurrentThreadId()!=owner||dispatching||loaded.empty())return 1;
+    if(!initialized||!is_owner_thread()||dispatching||loaded.empty())return 1;
     dispatching=true;
     ULONGLONG now=GetTickCount64();
     MercPluginUpdate update{sizeof(MercPluginUpdate),MERCENARIES_PLUGIN_API_VERSION,++sequence,double(now-previous)/1000.0};
@@ -176,14 +208,18 @@ extern "C" int merc_plugins_update(void) {
     dispatching=false;return failure.empty()?1:0;
 }
 extern "C" void merc_plugins_shutdown(void) {
-    if(GetCurrentThreadId()!=owner||dispatching)return;
+    if(!is_owner_thread()||dispatching)return;
     dispatching=true;shutdown_all();
 }
 
 
 extern "C" void merc_plugins_show_error(void) {
+#if defined(_WIN32)
     int n=MultiByteToWideChar(CP_UTF8,0,failure.c_str(),-1,nullptr,0);
     std::wstring text(n ? n : 1,0);
     if(n)MultiByteToWideChar(CP_UTF8,0,failure.c_str(),-1,text.data(),n);
     MessageBoxW(nullptr,text.c_str(),L"Plugin error",MB_OK|MB_ICONERROR);
+#else
+    fprintf(stderr,"[plugins] ERROR: %s\n",failure.c_str());
+#endif
 }

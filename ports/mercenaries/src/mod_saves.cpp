@@ -1,7 +1,11 @@
 /* Optional per-profile save-slot tracking. The retail container holds eight
  * slots; never delete the container or infer ownership from a mod folder. */
 #include "mod_gameplay.h"
+#if defined(_WIN32)
+#include "platform_compat.h"
+#if !defined(MERCENARIES_APEX_BACKEND) || !MERCENARIES_APEX_BACKEND
 #include "kernel/file_observer.h"
+#endif
 #include <filesystem>
 #include <map>
 #include <mutex>
@@ -99,7 +103,12 @@ void on_close(HANDLE handle) {
         Record record{};memcpy(record.magic,"MCPDSV1",8);
         auto relative=(fs::path(L"UserData")/p.path.parent_path().filename()/p.path.filename()).wstring();
         if(relative.size()>=MAX_PATH)return;
-        wcscpy_s(record.relative,MAX_PATH,relative.c_str());record.slot=p.slot;
+#if defined(_WIN32)
+        wcscpy_s(record.relative,MAX_PATH,relative.c_str());
+#else
+        std::wmemcpy(record.relative, relative.c_str(), relative.size() + 1);
+#endif
+        record.slot=p.slot;
         token(data.data(),p.slot,record.token);record.digest=p.digest;
         if(!atomic_write(marker,&record,sizeof(record)))report("Could not persist the latest-save record.");
     } catch(...) { report("Could not persist the latest-save record."); }
@@ -110,7 +119,11 @@ extern "C" void recomp_mod_saves_init(const char *directory) {
         if(!directory||!recomp_mod_save_profile()[0])return;
         root=fs::absolute(fs::u8path(directory)).lexically_normal();
         auto state=root/L"mod-state";fs::create_directories(state);
+#if defined(_WIN32)
         if(GetFileAttributesW(state.c_str())&FILE_ATTRIBUTE_REPARSE_POINT)return;
+#else
+        if(fs::is_symlink(state))return;
+#endif
         marker=state/(std::string(recomp_mod_save_profile())+".latest-save");
         initialized=true;xbox_file_observe(on_write,on_close);
     } catch(...) { report("Save tracking could not initialize."); }
@@ -148,3 +161,7 @@ extern "C" int recomp_mod_delete_latest_save(void) {
         return ok?1:0;
     } catch(...) { report("Save deletion failed; returning an error.");return 0; }
 }
+#else
+extern "C" void recomp_mod_saves_init(const char *directory) { (void)directory; }
+extern "C" int recomp_mod_delete_latest_save(void) { return 0; }
+#endif

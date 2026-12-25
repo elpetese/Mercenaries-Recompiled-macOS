@@ -1,7 +1,7 @@
 #include "recomp_controls.h"
 #include "plugin_host.h"
 #include "slope_slide.h"
-#include "preview_log.h"
+#include "platform_compat.h"
 #include "dev_menu.h"
 /* Manual guest-function overrides and indirect-call diagnostics.
  *
@@ -17,20 +17,18 @@
 #include <stdio.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <setjmp.h>
 #include <math.h>
 #include <float.h>
-
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#include <windows.h>
 #include <stdlib.h>
 #include <string.h>
 #include <xbox/xboxrecomp.h>
 #include "nv2a_pgraph_d3d11.h"
 #include "xinput_xbox.h"
 #include "recomp_options.h"
+#if !defined(MERCENARIES_APEX_BACKEND) || !MERCENARIES_APEX_BACKEND
 #include "apu_mmio_hook.h"
+#endif
 
 /*
  * Diagnostic and test switches are process-launch configuration. Many of the
@@ -10391,6 +10389,7 @@ void recomp_xact_cue_lifetime_checkpoint(uint32_t stage, uint32_t object,
             fprintf(stderr, " refs=%u flags=%04X track=%08X",
                     guest_u32(cue + 0x34u), guest_u32(cue + 0x38u) & 0xFFFFu,
                     guest_u32(cue + 0x28u));
+#if defined(_WIN32)
         if (stage == 2u) {
             void *frames[24];
             USHORT count = CaptureStackBackTrace(0, 24, frames, NULL);
@@ -10399,6 +10398,7 @@ void recomp_xact_cue_lifetime_checkpoint(uint32_t stage, uint32_t object,
             for (n = 0; n < count; ++n)
                 fprintf(stderr, "%s%p", n ? "," : "", frames[n]);
         }
+#endif
         fprintf(stderr, "\n");
         fflush(stderr);
     }
@@ -11188,6 +11188,7 @@ static void recomp_dump_suspended_native_stack(const char *tag,
 static void recomp_dump_game_stall_snapshot(const char *tag,
                                             uint32_t stalled_ms)
 {
+#if defined(_WIN32)
     HANDLE game_thread = OpenThread(
         THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION,
         FALSE, g_game_stall_watchdog_thread_id);
@@ -11227,6 +11228,7 @@ static void recomp_dump_game_stall_snapshot(const char *tag,
             ResumeThread(game_thread);
         CloseHandle(game_thread);
     }
+#endif
 
     fprintf(stderr,
             "[%s-GUEST] stalled_ms=%u current=%08X "
@@ -11340,6 +11342,7 @@ static DWORD WINAPI recomp_actor_query_stall_probe_thread(LPVOID parameter)
     uint32_t end, count, i;
 
     Sleep(delay_ms);
+#if defined(_WIN32)
     {
         HANDLE game_thread = OpenThread(
             THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT |
@@ -11377,6 +11380,7 @@ static DWORD WINAPI recomp_actor_query_stall_probe_thread(LPVOID parameter)
             CloseHandle(game_thread);
         }
     }
+#endif
     fprintf(stderr,
             "[ACTOR-QUERY-STALL-PROBE] event=%u after=%u current=%08X "
             "eax=%08X ebx=%08X ecx=%08X edx=%08X esi=%08X edi=%08X "

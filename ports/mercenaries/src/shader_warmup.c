@@ -1,7 +1,8 @@
 #include "shader_warmup.h"
+#include "platform_compat.h"
+#if defined(_WIN32) || !defined(MERCENARIES_APEX_BACKEND) || !MERCENARIES_APEX_BACKEND
 #include "d3d8_combiners.h"
 #include "d3d8_vsh.h"
-#include "preview_log.h"
 #include <stdlib.h>
 #include "shader_warmup_catalog.inc"
 
@@ -35,3 +36,6 @@ void recomp_register_shader_warmup(void)
     d3d8_combiners_set_warmup(warmup);
     d3d8_vsh_set_warmup(warmup_vertex);
 }
+#else
+void recomp_register_shader_warmup(void) {}
+#endif

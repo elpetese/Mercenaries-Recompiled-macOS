@@ -1,6 +1,6 @@
 #ifndef MERCENARIES_PLUGIN_MANIFEST_H
 #define MERCENARIES_PLUGIN_MANIFEST_H
-#include <windows.h>
+#include "platform_compat.h"
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -23,15 +23,23 @@ inline std::string lower(std::string s) {
 }
 inline std::wstring wide(const std::string &s) {
     if(s.empty()) return {};
+#if defined(_WIN32)
     int n=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,s.data(),(int)s.size(),nullptr,0);
     if(!n) throw std::runtime_error("Text must be valid UTF-8.");
     std::wstring r(n,0);MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,s.data(),(int)s.size(),r.data(),n);return r;
+#else
+    return fs::u8path(s).wstring();
+#endif
 }
 inline std::string utf8(const std::wstring &s) {
     if(s.empty()) return {};
+#if defined(_WIN32)
     int n=WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,s.data(),(int)s.size(),nullptr,0,nullptr,nullptr);
     if(!n) throw std::runtime_error("Invalid Unicode path.");
     std::string r(n,0);WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,s.data(),(int)s.size(),r.data(),n,nullptr,nullptr);return r;
+#else
+    return fs::path(s).u8string();
+#endif
 }
 inline bool identifier(const std::string &s) {
     if(s.empty() || s.size()>64) return false;

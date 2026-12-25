@@ -1,6 +1,7 @@
 /* A host-owned camera pose. Retail camera states continue updating so disabling
  * this override restores the live player/vehicle camera without stale pointers. */
 #include "free_cam.h"
+#include "platform_compat.h"
 #include "recomp_controls.h"
 #include "recomp/recomp_types.h"
 #include <math.h>
